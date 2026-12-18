@@ -1,0 +1,181 @@
+
+syntax = "proto3";
+
+package correcta.runner.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service Runner {
+  rpc Execute(ExecuteRequest) returns (stream ExecutionEvent);
+  rpc Cancel(CancelExecutionRequest) returns (CancelExecutionResponse);
+  rpc GetExecutionStatus(GetExecutionRequest) returns (ExecutionStatusResponse);
+}
+
+// -----------------------------------------------------------------------------
+// Execution request
+// -----------------------------------------------------------------------------
+
+message ExecuteRequest {
+  string execution_id = 1;
+  string language = 2;
+  string harness = 3;
+  string source_code = 4;
+
+  repeated TestCase test_cases = 5;
+
+  CompilationLimits compilation_limits = 6;
+  uint64 max_output_bytes = 7;
+  uint32 max_parallel_test_cases = 8;
+}
+
+message TestCase {
+  string testcase_id = 1;
+  string input = 2;
+
+  uint64 time_limit_ms = 3;
+  uint64 memory_limit_bytes = 4;
+}
+
+message CompilationLimits {
+  uint64 time_limit_ms = 1;
+  uint64 memory_limit_bytes = 2;
+}
+
+// -----------------------------------------------------------------------------
+// Execution events
+// -----------------------------------------------------------------------------
+
+message ExecutionStartedPayload {}
+
+message CompilationStartedPayload {}
+
+message CompilationCompletedPayload {
+  bool success = 1;
+  optional string compiler_output = 2;
+}
+
+message TestCaseStartedPayload {
+  string testcase_id = 1;
+}
+
+enum TestCaseTerminationReason {
+  TEST_CASE_TERMINATION_REASON_UNSPECIFIED = 0;
+  TEST_CASE_TERMINATION_REASON_NORMAL = 1;
+  TEST_CASE_TERMINATION_REASON_TIME_LIMIT_EXCEEDED = 2;
+  TEST_CASE_TERMINATION_REASON_MEMORY_LIMIT_EXCEEDED = 3;
+  TEST_CASE_TERMINATION_REASON_OUTPUT_LIMIT_EXCEEDED = 4;
+  TEST_CASE_TERMINATION_REASON_SIGNAL_TERMINATED = 5;
+  TEST_CASE_TERMINATION_REASON_INTERNAL_ERROR = 6;
+}
+
+message TestCaseExecutionResult {
+  optional int32 exit_code = 1;
+
+  bytes stdout = 2;
+  bytes stderr = 3;
+
+  uint64 execution_time_ms = 4;
+  uint64 memory_usage_bytes = 5;
+
+  optional TestCaseTerminationReason termination_reason = 6;
+  optional int32 signal_number = 7;
+}
+
+message TestCaseCompletedPayload {
+  string testcase_id = 1;
+  TestCaseExecutionResult result = 2;
+}
+
+message ExecutionCompletedPayload {}
+
+message ExecutionFailedPayload {
+  string error_message = 1;
+}
+
+message ExecutionCancelledPayload {}
+
+message ExecutionEvent {
+  string execution_id = 1;
+  uint64 sequence_number = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+
+  oneof payload {
+    ExecutionStartedPayload execution_started = 4;
+    CompilationStartedPayload compilation_started = 5;
+    CompilationCompletedPayload compilation_completed = 6;
+    TestCaseStartedPayload test_case_started = 7;
+    TestCaseCompletedPayload test_case_completed = 8;
+    ExecutionCompletedPayload execution_completed = 9;
+    ExecutionFailedPayload execution_failed = 10;
+    ExecutionCancelledPayload execution_cancelled = 11;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Cancellation
+// -----------------------------------------------------------------------------
+
+message CancelExecutionRequest {
+  string execution_id = 1;
+}
+
+enum CancellationStatus {
+  CANCELLATION_STATUS_UNSPECIFIED = 0;
+  CANCELLATION_STATUS_CANCEL_REQUESTED = 1;
+  CANCELLATION_STATUS_ALREADY_CANCELLING = 2;
+  CANCELLATION_STATUS_ALREADY_COMPLETED = 3;
+  CANCELLATION_STATUS_NOT_FOUND = 4;
+  CANCELLATION_STATUS_INTERNAL_ERROR = 5;
+}
+
+message CancelExecutionResponse {
+  CancellationStatus status = 1;
+  optional string error_message = 2;
+}
+
+// -----------------------------------------------------------------------------
+// Execution status and recovery
+// -----------------------------------------------------------------------------
+
+message GetExecutionRequest {
+  string execution_id = 1;
+}
+
+enum ExecutionStatus {
+  EXECUTION_STATUS_UNSPECIFIED = 0;
+  EXECUTION_STATUS_ACCEPTED = 1;
+  EXECUTION_STATUS_COMPILING = 2;
+  EXECUTION_STATUS_RUNNING = 3;
+  EXECUTION_STATUS_COMPLETED = 4;
+  EXECUTION_STATUS_FAILED = 5;
+  EXECUTION_STATUS_CANCELLING = 6;
+  EXECUTION_STATUS_CANCELLED = 7;
+  EXECUTION_STATUS_UNKNOWN = 8;
+}
+
+message TestCaseStatus {
+  string testcase_id = 1;
+
+  enum Status {
+    UNSPECIFIED = 0;
+    PENDING = 1;
+    RUNNING = 2;
+    COMPLETED = 3;
+    CANCELLED = 4;
+    SKIPPED = 5;
+  }
+
+  Status status = 2;
+  optional TestCaseExecutionResult result = 3;
+}
+
+message ExecutionStatusResponse {
+  string execution_id = 1;
+  
+  optional uint64 sequence_number = 2;
+  
+  ExecutionStatus status = 3;
+  optional string error_message = 4;
+
+  repeated TestCaseStatus test_cases = 5;
+}

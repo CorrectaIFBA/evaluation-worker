@@ -9,21 +9,46 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: docker.correcta.staily.dev/correcta/evaluation-worker
+  IMAGE: docker.correcta.live/correcta/evaluation-worker
 
 jobs:
-  build-and-publish:
-    runs-on: correcta-prod
+  build:
+    # Compiling on correcta-prod starves the API: the VM has 2 vCPUs.
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
       - id: meta
         run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: build and push
+      - name: build
         run: |
           docker build -t "$IMAGE:${{ steps.meta.outputs.tag }}" .
-          docker push "$IMAGE:${{ steps.meta.outputs.tag }}"
+          docker save -o image.tar "$IMAGE:${{ steps.meta.outputs.tag }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+
+  publish:
+    needs: build
+    # The registry only accepts connections from the node itself, so this job pushes the image.
+    runs-on: correcta-prod
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+
+      - name: push
+        run: |
+          buildah pull docker-archive:image.tar
+          buildah push "$IMAGE:${{ needs.build.outputs.tag }}"
+          buildah rmi "$IMAGE:${{ needs.build.outputs.tag }}"
+          rm image.tar
 
       - id: gitops
         uses: actions/create-github-app-token@v2
@@ -43,7 +68,7 @@ jobs:
       - name: bump production image tag
         working-directory: infra/apps/correcta-evaluation-worker/overlays/production
         run: |
-          sed -i "s|newTag: .*|newTag: ${{ steps.meta.outputs.tag }}|" kustomization.yaml
+          sed -i "s|newTag: .*|newTag: ${{ needs.build.outputs.tag }}|" kustomization.yaml
 
       - name: commit
         working-directory: infra
@@ -52,7 +77,7 @@ jobs:
           git config user.email "322621869+correcta-gitops[bot]@users.noreply.github.com"
           git add apps/correcta-evaluation-worker/overlays/production
           git diff --cached --quiet && exit 0
-          git commit -m "deploy(correcta): production ${{ steps.meta.outputs.tag }}"
+          git commit -m "deploy(evaluation-worker): production ${{ needs.build.outputs.tag }}"
           for i in 1 2 3 4 5; do
             git pull --rebase -q && git push && exit 0
             sleep $(( RANDOM % 10 + 3 ))

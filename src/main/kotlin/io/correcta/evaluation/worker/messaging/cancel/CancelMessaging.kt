@@ -23,8 +23,12 @@ class CancelMessagingConfig {
     @Bean
     fun cancelExchange(): FanoutExchange = FanoutExchange(CancelMessaging.EXCHANGE, true, false)
 
+    /*
+     * AnonymousQueue sets x-queue-master-locator, a deprecated argument that RabbitMQ 4.4 refuses by
+     * default (it closes the connection). null removes it.
+     */
     @Bean
-    fun cancelQueue(): AnonymousQueue = AnonymousQueue()
+    fun cancelQueue(): AnonymousQueue = AnonymousQueue().apply { setLeaderLocator(null) }
 
     @Bean
     fun cancelBinding(cancelQueue: AnonymousQueue, cancelExchange: FanoutExchange): Binding =

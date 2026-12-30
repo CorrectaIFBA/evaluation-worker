@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: release-main
   cancel-in-progress: false
@@ -18,7 +21,7 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - id: meta
         run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
@@ -28,7 +31,7 @@ jobs:
           docker build -t "$IMAGE:${{ steps.meta.outputs.tag }}" .
           docker save -o image.tar "$IMAGE:${{ steps.meta.outputs.tag }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: image
           path: image.tar
@@ -39,7 +42,7 @@ jobs:
     # The registry only accepts connections from the node itself, so this job pushes the image.
     runs-on: correcta-prod
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: image
 
@@ -51,14 +54,15 @@ jobs:
           rm image.tar
 
       - id: gitops
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ secrets.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
           owner: CorrectaIFBA
           repositories: infra
+          permission-contents: write
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: CorrectaIFBA/infra
           token: ${{ steps.gitops.outputs.token }}
